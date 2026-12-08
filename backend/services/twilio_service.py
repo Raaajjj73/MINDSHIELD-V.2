@@ -10,20 +10,21 @@ from twilio.rest import Client
 from twilio.base.exceptions import TwilioRestException
 
 
-# --------------------------------------------------
-# CONFIGURATION
-# --------------------------------------------------
+# ==================================================
+# MINDSHIELD V2.0 - TWILIO WHATSAPP SERVICE
+# ==================================================
 
 logger = logging.getLogger("mindshield.twilio")
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 
+# Load project root .env
 load_dotenv(BASE_DIR / ".env", override=True)
 
 
-# --------------------------------------------------
-# GET TWILIO CREDENTIALS
-# --------------------------------------------------
+# ==================================================
+# ENVIRONMENT CONFIGURATION
+# ==================================================
 
 def get_twilio_client():
 
@@ -31,59 +32,21 @@ def get_twilio_client():
     auth_token = os.getenv("TWILIO_AUTH_TOKEN")
 
     if not account_sid or not auth_token:
-        raise ValueError(
-            "Twilio credentials are missing. "
-            "Check the root .env file."
+        raise RuntimeError(
+            "Twilio credentials missing. Check root .env file."
         )
 
     return Client(account_sid, auth_token)
 
 
-# --------------------------------------------------
-# FORMAT SENSOR VALUES
-# --------------------------------------------------
-
-def format_value(value, unit=""):
-
-    if value is None:
-        return "Not available"
-
-    return f"{value} {unit}".strip()
-
-
-# --------------------------------------------------
-# SEND WHATSAPP SOS
-# --------------------------------------------------
-
-def send_sos_sms(
-    patient_name,
-    reason,
-    latitude,
-    longitude,
-    stress_mindset="UNKNOWN",
-    ai_probability=0.0,
-    heart_rate=None,
-    hrv=None,
-    respiration=None,
-    eda=None,
-    notes="Auto-triggered by MindShield AI",
-    ai_explanation=None,
-    warning_seconds=None,
-):
-
-    # ----------------------------------------------
-    # VALIDATE CONFIGURATION
-    # ----------------------------------------------
-
-    client = get_twilio_client()
+def get_whatsapp_numbers():
 
     from_number = os.getenv("TWILIO_PHONE_NUMBER")
     to_number = os.getenv("SOS_PHONE_NUMBER")
 
     if not from_number or not to_number:
-        raise ValueError(
-            "WhatsApp sender or recipient is missing "
-            "from the .env file."
+        raise RuntimeError(
+            "WhatsApp sender or emergency recipient missing in .env"
         )
 
     if not from_number.startswith("whatsapp:"):
@@ -96,122 +59,204 @@ def send_sos_sms(
             "SOS_PHONE_NUMBER must start with whatsapp:"
         )
 
-    # ----------------------------------------------
-    # LOCATION LINK
-    # ----------------------------------------------
+    return from_number, to_number
 
-    if not (-90 <= latitude <= 90):
-        raise ValueError("Invalid latitude.")
 
-    if not (-180 <= longitude <= 180):
-        raise ValueError("Invalid longitude.")
+# ==================================================
+# HELPER FUNCTIONS
+# ==================================================
 
-    location_link = (
-        f"https://www.openstreetmap.org/"
+def safe_value(value, default="N/A"):
+
+    if value is None or value == "":
+        return default
+
+    return str(value)
+
+
+def get_ai_severity(probability):
+
+    try:
+
+        probability = float(probability)
+
+        # Convert 0-1 probability to percentage
+        if probability <= 1:
+            probability *= 100
+
+        if probability >= 75:
+            level = "HIGH"
+
+        elif probability >= 40:
+            level = "MODERATE"
+
+        else:
+            level = "LOW"
+
+        return f"{level} (p={probability / 100:.2f})"
+
+    except (ValueError, TypeError):
+
+        return "UNKNOWN"
+
+
+def build_location_link(latitude, longitude):
+
+    if latitude is None or longitude is None:
+        return "Location unavailable"
+
+    return (
+        "https://www.openstreetmap.org/"
         f"?mlat={latitude}&mlon={longitude}"
         f"#map=18/{latitude}/{longitude}"
     )
 
-    # ----------------------------------------------
-    # AI SEVERITY
-    # ----------------------------------------------
 
-    if ai_probability >= 0.80:
-        severity = "HIGH"
+def build_ai_explanation(ai_explanation):
 
-    elif ai_probability >= 0.50:
-        severity = "MEDIUM"
+    if not ai_explanation:
+        return "AI explanation unavailable"
 
-    else:
-        severity = "LOW"
+    if isinstance(ai_explanation, list):
 
-    probability_percent = ai_probability * 100
-
-    # ----------------------------------------------
-    # BUILD AI EXPLANATION
-    # ----------------------------------------------
-
-    explanation_text = ""
-
-    if ai_explanation:
-
-        explanation_text = (
-            "\n\n🔍 AI EXPLANATION (provided drivers):"
+        return "\n".join(
+            f"  {item}" for item in ai_explanation
         )
 
-        for item in ai_explanation[:5]:
+    return str(ai_explanation)
 
-            name = item.get("name", "Unknown")
-            value = item.get("value", 0)
 
-            direction = "↑" if value > 0 else "↓"
+def build_timestamp():
 
-            explanation_text += (
-                f"\n{direction} {name}: {value:.3f}"
-            )
+    return datetime.now().astimezone().strftime(
+        "%m/%d/%Y, %I:%M:%S %p"
+    ).lstrip("0")
 
-    # ----------------------------------------------
-    # WARNING INFORMATION
-    # ----------------------------------------------
 
-    warning_text = ""
+# ==================================================
+# MINDSHIELD SOS MESSAGE
+# ==================================================
+
+def build_sos_message(
+    patient_name,
+    reason,
+    latitude,
+    longitude,
+    stress_mindset,
+    ai_probability,
+    heart_rate,
+    hrv,
+    respiration,
+    eda,
+    notes,
+    ai_explanation,
+    warning_seconds,
+):
+
+    location_link = build_location_link(
+        latitude,
+        longitude
+    )
+
+    explanation = build_ai_explanation(
+        ai_explanation
+    )
 
     if warning_seconds is not None:
 
         warning_text = (
-            f"\n\n⏱ Pre-Attack Warning: "
-            f"~{warning_seconds}s"
+            f"~{warning_seconds}s to estimated peak"
         )
 
-    # ----------------------------------------------
-    # CURRENT TIMESTAMP
-    # ----------------------------------------------
+    else:
 
-    timestamp = datetime.now().astimezone().strftime(
-        "%d-%m-%Y %I:%M:%S %p %Z"
-    )
+        warning_text = "Manual SOS trigger"
 
-    # ----------------------------------------------
-    # BUILD WHATSAPP MESSAGE
-    # ----------------------------------------------
+    timestamp = build_timestamp()
 
-    message_body = f"""
-🤖 MINDSHIELD V2.0
-🚨 SOS EMERGENCY ALERT
+    message_body = f"""🤖 AUTO-TRIGGERED — MINDSHIELD v2.0
 
-Patient: {patient_name}
+Patient: {safe_value(patient_name, "Patient")}
+🧠 Stress Mindset: {safe_value(stress_mindset)}
+⚠️ AI Severity: {get_ai_severity(ai_probability)}
 
-🧠 Stress Mindset: {stress_mindset}
-⚠️ AI Severity: {severity}
-AI Probability: {probability_percent:.2f}%
+❤️ Heart Rate: {safe_value(heart_rate)} bpm
+📊 HRV: {safe_value(hrv)} ms
+🌬️ Respiration: {safe_value(respiration)}/min
+⚡ EDA: {safe_value(eda)} μS
 
-❤️ Heart Rate: {format_value(heart_rate, "bpm")}
-📊 HRV: {format_value(hrv, "ms")}
-🌬️ Respiration: {format_value(respiration, "/min")}
-⚡ EDA: {format_value(eda, "μS")}
+📝 Reason: {safe_value(reason)}
+Notes: {safe_value(notes)}
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+🔍 AI EXPLANATION (top drivers):
+{explanation}
 
-📝 Reason: {reason}
-Notes: {notes}
-{explanation_text}
-{warning_text}
+⏱ Pre-Attack Warning: {warning_text}
 
-━━━━━━━━━━━━━━━━━━━━
-
-📍 PATIENT LOCATION:
-
+📍 Location:
 {location_link}
 
-🕐 Timestamp: {timestamp}
+🕐 {timestamp}"""
 
-This is an experimental AI-generated alert.
-It is not a medical diagnosis.
-""".strip()
+    return message_body
 
-    # ----------------------------------------------
-    # SEND WHATSAPP MESSAGE
-    # ----------------------------------------------
+
+# ==================================================
+# SEND WHATSAPP SOS
+# ==================================================
+
+def send_sos_sms(
+    patient_name,
+    reason,
+    latitude,
+    longitude,
+    stress_mindset="UNKNOWN",
+    ai_probability=0.0,
+    heart_rate=None,
+    hrv=None,
+    respiration=None,
+    eda=None,
+    notes="",
+    ai_explanation=None,
+    warning_seconds=None,
+):
 
     try:
+
+        # ------------------------------------------
+        # INITIALIZE TWILIO
+        # ------------------------------------------
+
+        client = get_twilio_client()
+
+        from_number, to_number = get_whatsapp_numbers()
+
+        # ------------------------------------------
+        # BUILD COMPLETE SOS MESSAGE
+        # ------------------------------------------
+
+        message_body = build_sos_message(
+            patient_name=patient_name,
+            reason=reason,
+            latitude=latitude,
+            longitude=longitude,
+            stress_mindset=stress_mindset,
+            ai_probability=ai_probability,
+            heart_rate=heart_rate,
+            hrv=hrv,
+            respiration=respiration,
+            eda=eda,
+            notes=notes,
+            ai_explanation=ai_explanation,
+            warning_seconds=warning_seconds,
+        )
+
+        # ------------------------------------------
+        # SEND WHATSAPP ONLY
+        # NO CONTENT SID
+        # NO CONTENT VARIABLES
+        # NO SMS FALLBACK
+        # ------------------------------------------
 
         message = client.messages.create(
             body=message_body,
@@ -220,36 +265,34 @@ It is not a medical diagnosis.
         )
 
         logger.info(
-            "WhatsApp SOS sent. SID: %s",
+            "MindShield WhatsApp SOS submitted. "
+            "SID=%s STATUS=%s",
             message.sid,
+            message.status,
         )
 
         return {
             "success": True,
-            "channel": "WhatsApp",
             "message_sid": message.sid,
-            "message_status": message.status,
-            "location_link": location_link,
-            "severity": severity,
-            "recipient": to_number,
+            "status": message.status,
+            "to": to_number,
+            "channel": "WhatsApp",
         }
 
-    except TwilioRestException as exc:
+    except TwilioRestException as error:
 
         logger.exception(
-            "Twilio WhatsApp API error."
+            "Twilio WhatsApp API error"
         )
 
         raise RuntimeError(
-            f"Twilio error {exc.code}: {exc.msg}"
-        ) from exc
+            f"Twilio error {error.code}: {error.msg}"
+        ) from error
 
-    except Exception as exc:
+    except Exception:
 
         logger.exception(
-            "Unexpected WhatsApp sending error."
+            "MindShield WhatsApp SOS failed"
         )
 
-        raise RuntimeError(
-            f"WhatsApp sending failed: {str(exc)}"
-        ) from exc
+        raise

@@ -389,3 +389,128 @@ button {
     grid-template-columns: 1fr;
   }
 }
+.mindshield-sos {
+  margin: 20px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.mindshield-sos-button {
+  background: #dc2626;
+  color: white;
+  border: none;
+  border-radius: 10px;
+  padding: 14px 24px;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mindshield-sos-button:hover {
+  background: #b91c1c;
+}
+
+.mindshield-sos-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.mindshield-sos-status {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.manual-sos-floating {
+  position: fixed !important;
+  right: 25px !important;
+  bottom: 25px !important;
+  z-index: 999999 !important;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+
+  padding: 16px 25px;
+  background: #dc2626 !important;
+  color: #ffffff !important;
+
+  border: 2px solid #f87171 !important;
+  border-radius: 12px;
+
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+
+  cursor: pointer;
+  box-shadow: 0 5px 22px rgba(220, 38, 38, 0.5);
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.manual-sos-floating:hover {
+  background: #b91c1c !important;
+  transform: translateY(-2px);
+}
+
+.manual-sos-floating:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}
+
+@media (max-width: 600px) {
+  .manual-sos-floating {
+    right: 15px !important;
+    bottom: 15px !important;
+    left: 15px;
+    width: calc(100% - 30px);
+  }
+}
+
+.manual-sos-floating {
+  position: fixed !important;
+  right: 25px !important;
+  bottom: 25px !important;
+  z-index: 999999 !important;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+
+  padding: 16px 25px;
+  background: #dc2626 !important;
+  color: #ffffff !important;
+
+  border: 2px solid #f87171 !important;
+  border-radius: 12px;
+
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+
+  cursor: pointer;
+  box-shadow: 0 5px 22px rgba(220, 38, 38, 0.5);
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.manual-sos-floating:hover {
+  background: #b91c1c !important;
+  transform: translateY(-2px);
+}
+
+.manual-sos-floating:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}
+
+@media (max-width: 600px) {
+  .manual-sos-floating {
+    right: 15px !important;
+    bottom: 15px !important;
+    left: 15px;
+    width: calc(100% - 30px);
+  }
+}

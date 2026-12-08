@@ -21,10 +21,10 @@ bool maxReady = false;
 bool mpuReady = false;
 
 // ---------------- TIMING ----------------
-const uint32_t MPU_PERIOD_US = 10000;       // 100 Hz
-const uint32_t REPORT_PERIOD_MS = 1000;     // Dashboard every second
-const uint32_t RESP_REPORT_PERIOD_MS = 5000;// Respiration refresh every 5 s
-const uint32_t EDA_CALIBRATION_MS = 10000;  // Initial resting baseline period
+const uint32_t MPU_PERIOD_US = 10000;        // 100 Hz
+const uint32_t REPORT_PERIOD_MS = 1000;      // Dashboard every second
+const uint32_t RESP_REPORT_PERIOD_MS = 5000; // Respiration refresh every 5 s
+const uint32_t EDA_CALIBRATION_MS = 10000;   // Initial resting baseline period
 
 uint32_t lastMpuSampleUs = 0;
 uint32_t lastReportMs = 0;
@@ -64,7 +64,7 @@ const int MIN_RR_FOR_HRV = 10;
 
 // Respiration extraction from PPG baseline modulation.
 // Filters assume a 100 Hz PPG sample rate, then decimate to 20 Hz.
-const float RESP_LP_ALPHA = 0.0309f; // ~0.5 Hz low-pass
+const float RESP_LP_ALPHA = 0.0309f;   // ~0.5 Hz low-pass
 const float RESP_BASE_ALPHA = 0.0050f; // ~0.08 Hz baseline tracker
 const int RESP_DECIMATION = 5;
 const int RESP_BUFFER_SIZE = 600; // 30 seconds at 20 Hz
@@ -135,7 +135,8 @@ int respCount = 0;
 float latestRespRate = NAN;
 
 // ---------------- ACTIVITY STATE ----------------
-enum ActivityState {
+enum ActivityState
+{
   ACT_UNKNOWN,
   ACT_STATIONARY,
   ACT_MOVING,
@@ -147,45 +148,61 @@ int highHrAtRestSeconds = 0;
 bool highHrAtRest = false;
 
 // ---------------- MPU6500 REGISTER ACCESS ----------------
-bool writeMPU(uint8_t reg, uint8_t value) {
+bool writeMPU(uint8_t reg, uint8_t value)
+{
   Wire.beginTransmission(MPU_ADDR);
   Wire.write(reg);
   Wire.write(value);
   return Wire.endTransmission() == 0;
 }
 
-bool readRegister(uint8_t address, uint8_t reg, uint8_t &value) {
+bool readRegister(uint8_t address, uint8_t reg, uint8_t &value)
+{
   Wire.beginTransmission(address);
   Wire.write(reg);
-  if (Wire.endTransmission(false) != 0) return false;
-  if (Wire.requestFrom(address, (size_t)1, true) != 1) return false;
+  if (Wire.endTransmission(false) != 0)
+    return false;
+  if (Wire.requestFrom(address, (size_t)1, true) != 1)
+    return false;
   value = Wire.read();
   return true;
 }
 
-bool initMPU() {
-  if (!writeMPU(0x6B, 0x00)) return false; // Wake up
+bool initMPU()
+{
+  if (!writeMPU(0x6B, 0x00))
+    return false; // Wake up
   delay(100);
-  if (!writeMPU(0x1A, 0x03)) return false; // DLPF
-  if (!writeMPU(0x19, 0x09)) return false; // 1 kHz / (1 + 9) = 100 Hz
-  if (!writeMPU(0x1C, 0x00)) return false; // +/-2 g
-  if (!writeMPU(0x1B, 0x00)) return false; // +/-250 deg/s
-  if (!writeMPU(0x1D, 0x03)) return false; // Accelerometer DLPF
+  if (!writeMPU(0x1A, 0x03))
+    return false; // DLPF
+  if (!writeMPU(0x19, 0x09))
+    return false; // 1 kHz / (1 + 9) = 100 Hz
+  if (!writeMPU(0x1C, 0x00))
+    return false; // +/-2 g
+  if (!writeMPU(0x1B, 0x00))
+    return false; // +/-250 deg/s
+  if (!writeMPU(0x1D, 0x03))
+    return false; // Accelerometer DLPF
 
   uint8_t id = 0;
   return readRegister(MPU_ADDR, 0x75, id) && id == 0x70;
 }
 
 bool readMPU(int16_t &xA, int16_t &yA, int16_t &zA,
-             int16_t &xG, int16_t &yG, int16_t &zG) {
+             int16_t &xG, int16_t &yG, int16_t &zG)
+{
   Wire.beginTransmission(MPU_ADDR);
   Wire.write(0x3B);
-  if (Wire.endTransmission(false) != 0) return false;
-  if (Wire.requestFrom(MPU_ADDR, (size_t)14, true) != 14) return false;
+  if (Wire.endTransmission(false) != 0)
+    return false;
+  if (Wire.requestFrom(MPU_ADDR, (size_t)14, true) != 14)
+    return false;
 
   uint8_t b[14];
-  for (int i = 0; i < 14; i++) {
-    if (!Wire.available()) return false;
+  for (int i = 0; i < 14; i++)
+  {
+    if (!Wire.available())
+      return false;
     b[i] = Wire.read();
   }
 
@@ -193,14 +210,15 @@ bool readMPU(int16_t &xA, int16_t &yA, int16_t &zA,
   yA = (int16_t)((uint16_t)b[2] << 8 | b[3]);
   zA = (int16_t)((uint16_t)b[4] << 8 | b[5]);
   // b[6], b[7] are temperature bytes.
-  xG = (int16_t)((uint16_t)b[8]  << 8 | b[9]);
+  xG = (int16_t)((uint16_t)b[8] << 8 | b[9]);
   yG = (int16_t)((uint16_t)b[10] << 8 | b[11]);
   zG = (int16_t)((uint16_t)b[12] << 8 | b[13]);
   return true;
 }
 
 // ---------------- RESET / METRIC HELPERS ----------------
-void resetMpuWindow() {
+void resetMpuWindow()
+{
   accXSum = accYSum = accZSum = 0.0;
   dynamicAccelSqSum = 0.0;
   gyroVectorSqSum = 0.0;
@@ -208,7 +226,8 @@ void resetMpuWindow() {
   mpuErrors = 0;
 }
 
-void resetPpgAndRespiration() {
+void resetPpgAndRespiration()
+{
   ppgDcReady = false;
   ppgClockReady = false;
   ppgSampleTimeMs = 0;
@@ -233,31 +252,37 @@ void resetPpgAndRespiration() {
   fingerGoodSamples = 0;
   fingerBadSamples = 0;
 }
-float medianRecentRR() {
+float medianRecentRR()
+{
 
-  if (rrCount == 0) return NAN;
+  if (rrCount == 0)
+    return NAN;
 
   int n = rrCount;
-  if (n > 5) n = 5;
+  if (n > 5)
+    n = 5;
 
   uint16_t values[5];
 
   int start =
-    (rrWrite - n + RR_HISTORY_SIZE) %
-    RR_HISTORY_SIZE;
+      (rrWrite - n + RR_HISTORY_SIZE) %
+      RR_HISTORY_SIZE;
 
-  for (int i = 0; i < n; i++) {
+  for (int i = 0; i < n; i++)
+  {
     values[i] =
-      rrHistory[(start + i) % RR_HISTORY_SIZE];
+        rrHistory[(start + i) % RR_HISTORY_SIZE];
   }
 
   // Sort intervals
-  for (int i = 1; i < n; i++) {
+  for (int i = 1; i < n; i++)
+  {
 
     uint16_t key = values[i];
     int j = i - 1;
 
-    while (j >= 0 && values[j] > key) {
+    while (j >= 0 && values[j] > key)
+    {
       values[j + 1] = values[j];
       j--;
     }
@@ -265,34 +290,41 @@ float medianRecentRR() {
     values[j + 1] = key;
   }
 
-  if (n % 2 == 0) {
+  if (n % 2 == 0)
+  {
     return (values[n / 2 - 1] +
-            values[n / 2]) / 2.0f;
+            values[n / 2]) /
+           2.0f;
   }
 
   return values[n / 2];
 }
-float currentHeartRate() {
+float currentHeartRate()
+{
 
   if (!fingerPresent ||
       !haveLastBeat ||
-      rrCount < 3) {
+      rrCount < 3)
+  {
     return NAN;
   }
 
   float medianRR = medianRecentRR();
 
-  if (!isfinite(medianRR) || medianRR <= 0) {
+  if (!isfinite(medianRR) || medianRR <= 0)
+  {
     return NAN;
   }
 
   return 60000.0f / medianRR;
 }
-float currentHRV_RMSSD() {
+float currentHRV_RMSSD()
+{
 
   if (!fingerPresent ||
       !haveLastBeat ||
-      rrCount < MIN_RR_FOR_HRV) {
+      rrCount < MIN_RR_FOR_HRV)
+  {
 
     return NAN;
   }
@@ -301,35 +333,39 @@ float currentHRV_RMSSD() {
   int differences = 0;
 
   int start =
-    (rrWrite - rrCount + RR_HISTORY_SIZE) %
-    RR_HISTORY_SIZE;
+      (rrWrite - rrCount + RR_HISTORY_SIZE) %
+      RR_HISTORY_SIZE;
 
-  for (int i = 1; i < rrCount; i++) {
+  for (int i = 1; i < rrCount; i++)
+  {
 
     int prevIndex =
-      (start + i - 1) % RR_HISTORY_SIZE;
+        (start + i - 1) % RR_HISTORY_SIZE;
 
     int currIndex =
-      (start + i) % RR_HISTORY_SIZE;
+        (start + i) % RR_HISTORY_SIZE;
 
     int32_t diff =
-      (int32_t)rrHistory[currIndex] -
-      (int32_t)rrHistory[prevIndex];
+        (int32_t)rrHistory[currIndex] -
+        (int32_t)rrHistory[prevIndex];
 
     diffSqSum += (double)diff * diff;
     differences++;
   }
 
-  if (differences == 0) {
+  if (differences == 0)
+  {
     return NAN;
   }
 
   return sqrt(diffSqSum / differences);
 }
 
-bool recordBeat(uint32_t beatTimeMs) {
+bool recordBeat(uint32_t beatTimeMs)
+{
 
-  if (!haveLastBeat) {
+  if (!haveLastBeat)
+  {
 
     lastBeatMs = beatTimeMs;
     haveLastBeat = true;
@@ -340,12 +376,14 @@ bool recordBeat(uint32_t beatTimeMs) {
   uint32_t rr = beatTimeMs - lastBeatMs;
 
   // Reject duplicate or excessively close peaks
-  if (rr < MIN_RR_MS) {
+  if (rr < MIN_RR_MS)
+  {
     return false;
   }
 
   // Resynchronise after a missed beat
-  if (rr > MAX_RR_MS) {
+  if (rr > MAX_RR_MS)
+  {
 
     lastBeatMs = beatTimeMs;
 
@@ -354,14 +392,15 @@ bool recordBeat(uint32_t beatTimeMs) {
 
   // Reject suspiciously short intervals
   // compared with the recent accepted intervals.
-  if (rrCount >= 3) {
+  if (rrCount >= 3)
+  {
 
     float previousMedian = medianRecentRR();
 
     if (
-      isfinite(previousMedian) &&
-      rr < previousMedian * 0.60f
-    ) {
+        isfinite(previousMedian) &&
+        rr < previousMedian * 0.60f)
+    {
       return false;
     }
   }
@@ -371,9 +410,10 @@ bool recordBeat(uint32_t beatTimeMs) {
   rrHistory[rrWrite] = (uint16_t)rr;
 
   rrWrite =
-    (rrWrite + 1) % RR_HISTORY_SIZE;
+      (rrWrite + 1) % RR_HISTORY_SIZE;
 
-  if (rrCount < RR_HISTORY_SIZE) {
+  if (rrCount < RR_HISTORY_SIZE)
+  {
     rrCount++;
   }
 
@@ -382,96 +422,121 @@ bool recordBeat(uint32_t beatTimeMs) {
   hrHistory[hrWrite] = bpm;
 
   hrWrite =
-    (hrWrite + 1) % HR_HISTORY_SIZE;
+      (hrWrite + 1) % HR_HISTORY_SIZE;
 
-  if (hrCount < HR_HISTORY_SIZE) {
+  if (hrCount < HR_HISTORY_SIZE)
+  {
     hrCount++;
   }
 
   return true;
 }
-void storeRespSample(float value) {
+void storeRespSample(float value)
+{
   respBuffer[respWrite] = value;
   respWrite = (respWrite + 1) % RESP_BUFFER_SIZE;
-  if (respCount < RESP_BUFFER_SIZE) respCount++;
+  if (respCount < RESP_BUFFER_SIZE)
+    respCount++;
 }
 
-float estimateRespirationRate() {
-  if (respCount < RESP_MIN_SAMPLES) return NAN;
+float estimateRespirationRate()
+{
+  if (respCount < RESP_MIN_SAMPLES)
+    return NAN;
 
   int n = respCount;
   int start = (respWrite - n + RESP_BUFFER_SIZE) % RESP_BUFFER_SIZE;
 
   double sum = 0.0;
-  for (int i = 0; i < n; i++) {
+  for (int i = 0; i < n; i++)
+  {
     sum += respBuffer[(start + i) % RESP_BUFFER_SIZE];
   }
   float mean = (float)(sum / n);
 
   double varianceSum = 0.0;
-  for (int i = 0; i < n; i++) {
+  for (int i = 0; i < n; i++)
+  {
     float d = respBuffer[(start + i) % RESP_BUFFER_SIZE] - mean;
     varianceSum += (double)d * d;
   }
   float sd = sqrt((float)(varianceSum / n));
-  if (sd < 0.5f) return NAN; // Too little respiratory modulation / poor signal.
+  if (sd < 0.5f)
+    return NAN; // Too little respiratory modulation / poor signal.
 
   float deadband = sd * 0.20f;
   bool armedBelow = false;
   int risingCrossings = 0;
 
-  for (int i = 0; i < n; i++) {
+  for (int i = 0; i < n; i++)
+  {
     float v = respBuffer[(start + i) % RESP_BUFFER_SIZE] - mean;
-    if (v < -deadband) {
+    if (v < -deadband)
+    {
       armedBelow = true;
-    } else if (armedBelow && v > deadband) {
+    }
+    else if (armedBelow && v > deadband)
+    {
       risingCrossings++;
       armedBelow = false;
     }
   }
 
   float durationSeconds = (n - 1) * 0.05f; // 20 Hz stored samples
-  if (durationSeconds <= 0.0f || risingCrossings < 2) return NAN;
+  if (durationSeconds <= 0.0f || risingCrossings < 2)
+    return NAN;
 
   float breathsPerMinute = risingCrossings * 60.0f / durationSeconds;
-  if (breathsPerMinute < 6.0f || breathsPerMinute > 35.0f) return NAN;
+  if (breathsPerMinute < 6.0f || breathsPerMinute > 35.0f)
+    return NAN;
   return breathsPerMinute;
 }
 
-const char *activityName() {
-  switch (activityState) {
-    case ACT_STATIONARY: return "STATIONARY";
-    case ACT_MOVING: return "MOVING";
-    case ACT_WORKOUT_LIKE: return "WORKOUT_LIKE";
-    default: return "UNKNOWN";
+const char *activityName()
+{
+  switch (activityState)
+  {
+  case ACT_STATIONARY:
+    return "STATIONARY";
+  case ACT_MOVING:
+    return "MOVING";
+  case ACT_WORKOUT_LIKE:
+    return "WORKOUT_LIKE";
+  default:
+    return "UNKNOWN";
   }
 }
 
-void printFloatOrNA(float value, int decimals) {
-  if (!isfinite(value)) Serial.print("NA");
-  else Serial.print(value, decimals);
+void printFloatOrNA(float value, int decimals)
+{
+  if (!isfinite(value))
+    Serial.print("NA");
+  else
+    Serial.print(value, decimals);
 }
 
 // ---------------- SENSOR PROCESSING ----------------
 void processPpgSample(
-  uint32_t irValue,
-  bool &beatDetected
-) {
+    uint32_t irValue,
+    bool &beatDetected)
+{
 
   beatDetected = false;
 
   // Check whether the current IR reading is valid
   bool validIR =
-    irValue >= IR_FINGER_THRESHOLD &&
-    irValue < IR_SATURATION_LIMIT;
+      irValue >= IR_FINGER_THRESHOLD &&
+      irValue < IR_SATURATION_LIMIT;
 
   // --------------------------------
   // FINGER ACQUISITION
   // --------------------------------
 
-  if (!fingerPresent) {
+  if (!fingerPresent)
+  {
 
-    if (!validIR) {
+    if (!validIR)
+    {
       fingerGoodSamples = 0;
       return;
     }
@@ -479,7 +544,8 @@ void processPpgSample(
     fingerGoodSamples++;
 
     // Require five consecutive valid samples
-    if (fingerGoodSamples < FINGER_CONFIRM_SAMPLES) {
+    if (fingerGoodSamples < FINGER_CONFIRM_SAMPLES)
+    {
       return;
     }
 
@@ -492,34 +558,38 @@ void processPpgSample(
     // Start the PPG sampling clock
     ppgSampleTimeMs = millis();
     ppgClockReady = true;
-
   }
 
   // --------------------------------
   // FINGER CONTACT MAINTENANCE
   // --------------------------------
 
-  else {
+  else
+  {
 
     // Advance the timestamp for every FIFO sample,
     // including temporarily invalid samples.
-    if (ppgClockReady) {
+    if (ppgClockReady)
+    {
 
       ppgSampleTimeMs += 10;
-
-    } else {
+    }
+    else
+    {
 
       ppgSampleTimeMs = millis();
       ppgClockReady = true;
     }
 
-    if (!validIR) {
+    if (!validIR)
+    {
 
       fingerBadSamples++;
 
       // Only remove the finger after 75 consecutive
       // invalid samples (approximately 750 ms).
-      if (fingerBadSamples >= FINGER_LOSS_SAMPLES) {
+      if (fingerBadSamples >= FINGER_LOSS_SAMPLES)
+      {
 
         resetPpgAndRespiration();
 
@@ -539,7 +609,8 @@ void processPpgSample(
 
   float ir = (float)irValue;
 
-  if (!ppgDcReady) {
+  if (!ppgDcReady)
+  {
 
     ppgDc = ir;
 
@@ -553,46 +624,50 @@ void processPpgSample(
 
   // Remove DC component
   ppgDc +=
-    PPG_DC_ALPHA * (ir - ppgDc);
+      PPG_DC_ALPHA * (ir - ppgDc);
 
   float ppgAc = ir - ppgDc;
 
   // Smooth waveform
   ppgAcFiltered +=
-    PPG_SMOOTH_ALPHA *
-    (ppgAc - ppgAcFiltered);
+      PPG_SMOOTH_ALPHA *
+      (ppgAc - ppgAcFiltered);
 
   // Adaptive signal envelope
   float absoluteAc = fabs(ppgAcFiltered);
 
-  if (absoluteAc > ppgEnvelope) {
+  if (absoluteAc > ppgEnvelope)
+  {
 
     ppgEnvelope = absoluteAc;
-
-  } else {
+  }
+  else
+  {
 
     ppgEnvelope *= PPG_ENVELOPE_DECAY;
   }
 
-// --------------------------------
-// SPARKFUN PBA HEARTBEAT DETECTION
-// --------------------------------
+  // --------------------------------
+  // SPARKFUN PBA HEARTBEAT DETECTION
+  // --------------------------------
 
-// Feed the original IR sample to the
-// SparkFun heartbeat detection algorithm.
+  // Feed the original IR sample to the
+  // SparkFun heartbeat detection algorithm.
 
-if (checkForBeat((int32_t)irValue)) {
+  if (checkForBeat((int32_t)irValue))
+  {
 
-  uint32_t peakTimeMs = ppgSampleTimeMs;
+    uint32_t peakTimeMs = ppgSampleTimeMs;
 
-  beatDetected = recordBeat(peakTimeMs);
-}
+    beatDetected = recordBeat(peakTimeMs);
+  }
 
   // --------------------------------
   // RESPIRATION SIGNAL EXTRACTION
   // --------------------------------
 
-  if (!respFilterReady) {
+  if (!respFilterReady)
+  {
 
     respLowPass = ir;
     respBaseline = ir;
@@ -601,19 +676,20 @@ if (checkForBeat((int32_t)irValue)) {
   }
 
   respLowPass +=
-    RESP_LP_ALPHA * (ir - respLowPass);
+      RESP_LP_ALPHA * (ir - respLowPass);
 
   respBaseline +=
-    RESP_BASE_ALPHA *
-    (respLowPass - respBaseline);
+      RESP_BASE_ALPHA *
+      (respLowPass - respBaseline);
 
   float respBand =
-    respLowPass - respBaseline;
+      respLowPass - respBaseline;
 
   // Reduce sampling from 100 Hz to 20 Hz
   respDecimator++;
 
-  if (respDecimator >= RESP_DECIMATION) {
+  if (respDecimator >= RESP_DECIMATION)
+  {
 
     respDecimator = 0;
 
@@ -622,7 +698,8 @@ if (checkForBeat((int32_t)irValue)) {
 }
 
 void addMpuSample(int16_t xA, int16_t yA, int16_t zA,
-                  int16_t xG, int16_t yG, int16_t zG) {
+                  int16_t xG, int16_t yG, int16_t zG)
+{
   // MPU6500 configured at +/-2 g and +/-250 deg/s.
   const float ax = xA / 16384.0f;
   const float ay = yA / 16384.0f;
@@ -642,69 +719,89 @@ void addMpuSample(int16_t xA, int16_t yA, int16_t zA,
   mpuSamples++;
 }
 
-void updateActivity(float dynamicRms, float gyroRms) {
+void updateActivity(float dynamicRms, float gyroRms)
+{
   lastAccelDynamicRms = dynamicRms;
   lastGyroRms = gyroRms;
 
-  if (!isfinite(dynamicRms) || !isfinite(gyroRms)) {
+  if (!isfinite(dynamicRms) || !isfinite(gyroRms))
+  {
     activityState = ACT_UNKNOWN;
-  } else if (dynamicRms >= WORKOUT_ACCEL_RMS_G && gyroRms >= WORKOUT_GYRO_RMS_DPS) {
+  }
+  else if (dynamicRms >= WORKOUT_ACCEL_RMS_G && gyroRms >= WORKOUT_GYRO_RMS_DPS)
+  {
     activityState = ACT_WORKOUT_LIKE;
-  } else if (dynamicRms >= MOVE_ACCEL_RMS_G || gyroRms >= MOVE_GYRO_RMS_DPS) {
+  }
+  else if (dynamicRms >= MOVE_ACCEL_RMS_G || gyroRms >= MOVE_GYRO_RMS_DPS)
+  {
     activityState = ACT_MOVING;
-  } else {
+  }
+  else
+  {
     activityState = ACT_STATIONARY;
   }
 }
 
 // ---------------- EDA PROCESSING ----------------
-void processGsrSample() {
+void processGsrSample()
+{
   int raw = analogRead(GSR_PIN);
   gsrSum += raw;
   gsrSamples++;
 
   // Calibrate only from samples that look like skin contact.
-  if (!edaCalibrated && raw <= GSR_CONTACT_RAW_MAX) {
+  if (!edaCalibrated && raw <= GSR_CONTACT_RAW_MAX)
+  {
     gsrCalibrationSum += raw;
     gsrCalibrationSamples++;
   }
 
   if (!edaCalibrated &&
       (uint32_t)(millis() - bootTimeMs) >= EDA_CALIBRATION_MS &&
-      gsrCalibrationSamples >= 300) {
+      gsrCalibrationSamples >= 300)
+  {
     gsrBaseline = (float)(gsrCalibrationSum / gsrCalibrationSamples);
     edaCalibrated = isfinite(gsrBaseline) && gsrBaseline > 0.0f;
   }
 }
 
-const char *edaStateName(float gsrMean, float &changePercent) {
+const char *edaStateName(float gsrMean, float &changePercent)
+{
   changePercent = NAN;
-  if (!edaCalibrated) return "CALIBRATING";
-  if (!isfinite(gsrMean) || gsrMean > GSR_CONTACT_RAW_MAX) {
+  if (!edaCalibrated)
+    return "CALIBRATING";
+  if (!isfinite(gsrMean) || gsrMean > GSR_CONTACT_RAW_MAX)
+  {
     edaHigh = false;
     return "NO_CONTACT";
   }
 
-  if (GSR_LOWER_RAW_MEANS_HIGHER_EDA) {
+  if (GSR_LOWER_RAW_MEANS_HIGHER_EDA)
+  {
     changePercent = (gsrBaseline - gsrMean) * 100.0f / gsrBaseline;
-  } else {
+  }
+  else
+  {
     changePercent = (gsrMean - gsrBaseline) * 100.0f / gsrBaseline;
   }
 
   // Hysteresis prevents the state from rapidly switching near the threshold.
-  if (!edaHigh && changePercent >= EDA_ENTER_HIGH_PERCENT) edaHigh = true;
-  else if (edaHigh && changePercent <= EDA_EXIT_HIGH_PERCENT) edaHigh = false;
+  if (!edaHigh && changePercent >= EDA_ENTER_HIGH_PERCENT)
+    edaHigh = true;
+  else if (edaHigh && changePercent <= EDA_EXIT_HIGH_PERCENT)
+    edaHigh = false;
 
   return edaHigh ? "ELEVATED_AROUSAL" : "STABLE";
 }
 
 // ---------------- WIFI / HTTP UPLOAD ----------------
 // EDIT THESE THREE LINES
-const char *WIFI_SSID  = "iPhone (2)";
-const char *WIFI_PASS  = "12345678";
-const char *SERVER_URL =  "http://[2409:40c0:33:7cbc:2d:78b7:5acd:6c1f]:8000/api/readings"; // laptop LAN IP
+const char *WIFI_SSID = "Neteshwar";
+const char *WIFI_PASS = "17303tarde02";
+const char *SERVER_URL = "http://[fe80::c242:b66b:f0a4:bfaa%3]:8000/api/readings"; // laptop LAN IP
 
-struct Reading {
+struct Reading
+{
   float t, hr, hrv, edaChange, resp, ax, ay, az, dyn, gyro;
   uint32_t mpuErr;
   char edaState[20];
@@ -716,23 +813,31 @@ struct Reading {
 QueueHandle_t readingQueue = nullptr;
 
 // Writes a number, or the JSON literal null when the value is NA/NaN.
-void numOrNull(char *out, size_t n, float v, int decimals) {
-  if (!isfinite(v)) snprintf(out, n, "null");
-  else snprintf(out, n, "%.*f", decimals, v);
+void numOrNull(char *out, size_t n, float v, int decimals)
+{
+  if (!isfinite(v))
+    snprintf(out, n, "null");
+  else
+    snprintf(out, n, "%.*f", decimals, v);
 }
 
 // Runs on core 0 so slow HTTP calls never disturb the 100 Hz sensor loop on core 1.
-void netTask(void *) {
+void netTask(void *)
+{
   HTTPClient http;
   uint32_t lastRetryMs = 0;
-  http.setReuse(true);       // keep-alive: avoids a new TCP handshake every second
+  http.setReuse(true); // keep-alive: avoids a new TCP handshake every second
   http.setTimeout(2000);
 
   Reading r;
-  for (;;) {
-    if (xQueueReceive(readingQueue, &r, portMAX_DELAY) != pdTRUE) continue;
-    if (WiFi.status() != WL_CONNECTED) {            // drop reading while offline
-      if (millis() - lastRetryMs > 10000) {         // and retry the connection every 10 s
+  for (;;)
+  {
+    if (xQueueReceive(readingQueue, &r, portMAX_DELAY) != pdTRUE)
+      continue;
+    if (WiFi.status() != WL_CONNECTED)
+    { // drop reading while offline
+      if (millis() - lastRetryMs > 10000)
+      { // and retry the connection every 10 s
         lastRetryMs = millis();
         WiFi.reconnect();
       }
@@ -753,19 +858,21 @@ void netTask(void *) {
 
     char body[512];
     snprintf(body, sizeof(body),
-      "{\"t\":%s,\"hr_bpm\":%s,\"hrv_rmssd_ms\":%s,"
-      "\"eda_state\":\"%s\",\"eda_change_pct\":%s,"
-      "\"resp_breaths_min\":%s,"
-      "\"acc_x_g\":%s,\"acc_y_g\":%s,\"acc_z_g\":%s,"
-      "\"dyn_g\":%s,\"gyro_rms_dps\":%s,"
-      "\"activity\":\"%s\",\"flag\":\"%s\",\"ppg_status\":\"%s\",\"mpu_err\":%lu}",
-      t, hr, hrv, r.edaState, edaC, resp, ax, ay, az, dyn, gyro,
-      r.activity, r.flag, r.ppg, (unsigned long)r.mpuErr);
+             "{\"t\":%s,\"hr_bpm\":%s,\"hrv_rmssd_ms\":%s,"
+             "\"eda_state\":\"%s\",\"eda_change_pct\":%s,"
+             "\"resp_breaths_min\":%s,"
+             "\"acc_x_g\":%s,\"acc_y_g\":%s,\"acc_z_g\":%s,"
+             "\"dyn_g\":%s,\"gyro_rms_dps\":%s,"
+             "\"activity\":\"%s\",\"flag\":\"%s\",\"ppg_status\":\"%s\",\"mpu_err\":%lu}",
+             t, hr, hrv, r.edaState, edaC, resp, ax, ay, az, dyn, gyro,
+             r.activity, r.flag, r.ppg, (unsigned long)r.mpuErr);
 
-    if (http.begin(SERVER_URL)) {
+    if (http.begin(SERVER_URL))
+    {
       http.addHeader("Content-Type", "application/json");
       int code = http.POST(body);
-      if (code < 200 || code >= 300) {
+      if (code < 200 || code >= 300)
+      {
         Serial.printf("[net] POST failed: %d\n", code);
       }
       http.end();
@@ -774,7 +881,8 @@ void netTask(void *) {
 }
 
 // Runs once at boot: tries to join Wi-Fi (up to timeoutMs) and reports the result.
-bool testWiFiAtStartup(uint32_t timeoutMs = 15000) {
+bool testWiFiAtStartup(uint32_t timeoutMs = 15000)
+{
   Serial.println();
   Serial.print("[WiFi] Connecting to \"");
   Serial.print(WIFI_SSID);
@@ -785,31 +893,45 @@ bool testWiFiAtStartup(uint32_t timeoutMs = 15000) {
   WiFi.begin(WIFI_SSID, WIFI_PASS);
 
   uint32_t start = millis();
-  while (WiFi.status() != WL_CONNECTED && (millis() - start) < timeoutMs) {
+  while (WiFi.status() != WL_CONNECTED && (millis() - start) < timeoutMs)
+  {
     delay(500);
     Serial.print(".");
   }
   Serial.println();
 
-  if (WiFi.status() == WL_CONNECTED) {
+  if (WiFi.status() == WL_CONNECTED)
+  {
     Serial.println("[WiFi] CONNECTED");
-    Serial.print("[WiFi] ESP32 IP : "); Serial.println(WiFi.localIP());
-    Serial.print("[WiFi] Signal   : "); Serial.print(WiFi.RSSI()); Serial.println(" dBm");
-    Serial.print("[WiFi] Server   : "); Serial.println(SERVER_URL);
+    Serial.print("[WiFi] ESP32 IP : ");
+    Serial.println(WiFi.localIP());
+    Serial.print("[WiFi] Signal   : ");
+    Serial.print(WiFi.RSSI());
+    Serial.println(" dBm");
+    Serial.print("[WiFi] Server   : ");
+    Serial.println(SERVER_URL);
     return true;
   }
 
   Serial.println("[WiFi] NOT CONNECTED - check SSID/password, 2.4 GHz band, and range.");
-  switch (WiFi.status()) {
-    case WL_NO_SSID_AVAIL:   Serial.println("[WiFi] Reason: network name not found"); break;
-    case WL_CONNECT_FAILED:  Serial.println("[WiFi] Reason: wrong password / auth failed"); break;
-    default:                 Serial.println("[WiFi] Reason: timed out"); break;
+  switch (WiFi.status())
+  {
+  case WL_NO_SSID_AVAIL:
+    Serial.println("[WiFi] Reason: network name not found");
+    break;
+  case WL_CONNECT_FAILED:
+    Serial.println("[WiFi] Reason: wrong password / auth failed");
+    break;
+  default:
+    Serial.println("[WiFi] Reason: timed out");
+    break;
   }
   Serial.println("[WiFi] Continuing without Wi-Fi; will keep retrying in the background.");
   return false;
 }
 
-void startNetwork() {
+void startNetwork()
+{
   readingQueue = xQueueCreate(10, sizeof(Reading));
   xTaskCreatePinnedToCore(netTask, "net", 8192, nullptr, 1, nullptr, 0);
 }
@@ -817,29 +939,36 @@ void startNetwork() {
 // ---------------- OUTPUT ----------------
 void printDashboard(uint32_t nowMs, float gsrMean, float xMean,
                     float yMean, float zMean, float dynamicRms,
-                    float gyroRms, uint32_t currentMpuErrors) {
+                    float gyroRms, uint32_t currentMpuErrors)
+{
   float hr = currentHeartRate();
   float hrv = currentHRV_RMSSD();
   float edaChange = NAN;
   const char *edaLabel = edaStateName(gsrMean, edaChange);
 
   if (activityState == ACT_STATIONARY && isfinite(hr) &&
-      hr >= (PERSONAL_RESTING_HR_BPM + REST_HR_RISE_BPM)) {
+      hr >= (PERSONAL_RESTING_HR_BPM + REST_HR_RISE_BPM))
+  {
     highHrAtRestSeconds++;
-  } else {
+  }
+  else
+  {
     highHrAtRestSeconds = 0;
   }
   highHrAtRest = highHrAtRestSeconds >= REST_HR_SUSTAIN_SECONDS;
 
   // ---- queue this second's values for the Wi-Fi task (non-blocking) ----
-  if (readingQueue) {
+  if (readingQueue)
+  {
     Reading r;
     r.t = nowMs / 1000.0f;
     r.hr = hr;
     r.hrv = hrv;
     r.edaChange = edaChange;
     r.resp = latestRespRate;
-    r.ax = xMean; r.ay = yMean; r.az = zMean;
+    r.ax = xMean;
+    r.ay = yMean;
+    r.az = zMean;
     r.dyn = dynamicRms;
     r.gyro = gyroRms;
     r.mpuErr = currentMpuErrors;
@@ -848,7 +977,7 @@ void printDashboard(uint32_t nowMs, float gsrMean, float xMean,
     strlcpy(r.flag, highHrAtRest ? "HIGH_HR_AT_REST" : "NONE", sizeof(r.flag));
     strlcpy(r.ppg, !fingerPresent ? "NO_FINGER_OR_SIGNAL" : (isfinite(hr) ? "OK" : "ACQUIRING"),
             sizeof(r.ppg));
-    xQueueSend(readingQueue, &r, 0);   // 0 = never block the sensor loop
+    xQueueSend(readingQueue, &r, 0); // 0 = never block the sensor loop
   }
 
   Serial.print("t=");
@@ -878,16 +1007,21 @@ void printDashboard(uint32_t nowMs, float gsrMean, float xMean,
   Serial.print(" | FLAG=");
   Serial.print(highHrAtRest ? "HIGH_HR_AT_REST" : "NONE");
   Serial.print(" | PPG=");
-  if (!fingerPresent) Serial.print("NO_FINGER_OR_SIGNAL");
-  else if (isfinite(hr)) Serial.print("OK");
-  else Serial.print("ACQUIRING");
+  if (!fingerPresent)
+    Serial.print("NO_FINGER_OR_SIGNAL");
+  else if (isfinite(hr))
+    Serial.print("OK");
+  else
+    Serial.print("ACQUIRING");
   Serial.print(" | MPU_ERR=");
   Serial.println(currentMpuErrors);
 }
 
-void outputPpgPlot(bool beatDetected) {
+void outputPpgPlot(bool beatDetected)
+{
   float normalizedPpg = 0.0f;
-  if (fingerPresent && ppgEnvelope > 1.0f) {
+  if (fingerPresent && ppgEnvelope > 1.0f)
+  {
     normalizedPpg = (ppgAcFiltered / ppgEnvelope) * 100.0f;
   }
   float hr = currentHeartRate();
@@ -901,11 +1035,12 @@ void outputPpgPlot(bool beatDetected) {
 }
 
 // ---------------- SETUP ----------------
-void setup() {
+void setup()
+{
   Serial.begin(115200);
   delay(1000);
-  testWiFiAtStartup();       // Wi-Fi check first, so it doesn't eat the 10 s EDA calibration window
-  bootTimeMs = millis();     // calibration clock starts AFTER the Wi-Fi test
+  testWiFiAtStartup();   // Wi-Fi check first, so it doesn't eat the 10 s EDA calibration window
+  bootTimeMs = millis(); // calibration clock starts AFTER the Wi-Fi test
   startNetwork();
 
   analogReadResolution(12);
@@ -915,7 +1050,8 @@ void setup() {
   mpuReady = initMPU();
   maxReady = particleSensor.begin(Wire, I2C_SPEED_STANDARD);
 
-  if (maxReady) {
+  if (maxReady)
+  {
     particleSensor.setup(0x1F, 1, 2, 100, 411, 4096);
     particleSensor.setPulseAmplitudeRed(0x00); // Red channel not needed for HR here.
     particleSensor.setPulseAmplitudeIR(0x1F);
@@ -925,8 +1061,10 @@ void setup() {
   Serial.println();
   Serial.println("WEARABLE ANXIETY MONITOR | 1-second dashboard");
   Serial.println("Keep GSR electrodes on skin during initial baseline calibration.");
-  Serial.print("MPU6500: "); Serial.println(mpuReady ? "READY" : "NOT FOUND");
-  Serial.print("MAX30102: "); Serial.println(maxReady ? "READY" : "NOT FOUND");
+  Serial.print("MPU6500: ");
+  Serial.println(mpuReady ? "READY" : "NOT FOUND");
+  Serial.print("MAX30102: ");
+  Serial.println(maxReady ? "READY" : "NOT FOUND");
   Serial.println("HRV is rolling RMSSD; respiration is an experimental PPG estimate.");
 #endif
 
@@ -937,13 +1075,16 @@ void setup() {
 }
 
 // ---------------- MAIN LOOP ----------------
-void loop() {
+void loop()
+{
   // 1) Drain every available MAX30102 FIFO sample. Do not use getIR() here:
   //    getFIFOIR() reads the next queued sample without waiting for another one.
-  if (maxReady) {
+  if (maxReady)
+  {
     particleSensor.check();
 
-    while (particleSensor.available()) {
+    while (particleSensor.available())
+    {
       uint32_t irValue = particleSensor.getFIFOIR();
       bool beatDetected = false;
       processPpgSample(irValue, beatDetected);
@@ -956,15 +1097,20 @@ void loop() {
 
   // 2) Sample GSR and MPU approximately every 10 ms.
   uint32_t nowUs = micros();
-  if ((uint32_t)(nowUs - lastMpuSampleUs) >= MPU_PERIOD_US) {
+  if ((uint32_t)(nowUs - lastMpuSampleUs) >= MPU_PERIOD_US)
+  {
     lastMpuSampleUs = nowUs;
     processGsrSample();
 
-    if (mpuReady) {
+    if (mpuReady)
+    {
       int16_t xA, yA, zA, xG, yG, zG;
-      if (readMPU(xA, yA, zA, xG, yG, zG)) {
+      if (readMPU(xA, yA, zA, xG, yG, zG))
+      {
         addMpuSample(xA, yA, zA, xG, yG, zG);
-      } else {
+      }
+      else
+      {
         mpuErrors++;
       }
     }
@@ -973,21 +1119,26 @@ void loop() {
   uint32_t nowMs = millis();
 
   // 3) Update the respiration estimate every five seconds.
-  if ((uint32_t)(nowMs - lastRespReportMs) >= RESP_REPORT_PERIOD_MS) {
+  if ((uint32_t)(nowMs - lastRespReportMs) >= RESP_REPORT_PERIOD_MS)
+  {
     lastRespReportMs = nowMs;
     bool sufficientlyStill = isfinite(lastAccelDynamicRms) &&
                              isfinite(lastGyroRms) &&
                              lastAccelDynamicRms < 0.08f &&
                              lastGyroRms < 8.0f;
-    if (fingerPresent && sufficientlyStill) {
+    if (fingerPresent && sufficientlyStill)
+    {
       latestRespRate = estimateRespirationRate();
-    } else {
+    }
+    else
+    {
       latestRespRate = NAN; // Reject respiration estimate during motion/poor contact.
     }
   }
 
   // 4) Print the physiological and activity dashboard once per second.
-  if ((uint32_t)(nowMs - lastReportMs) >= REPORT_PERIOD_MS) {
+  if ((uint32_t)(nowMs - lastReportMs) >= REPORT_PERIOD_MS)
+  {
     lastReportMs = nowMs;
 
 #if !OUTPUT_PPG_PLOT
@@ -995,7 +1146,8 @@ void loop() {
     float xMean = NAN, yMean = NAN, zMean = NAN;
     float dynamicRms = NAN, gyroRms = NAN;
 
-    if (mpuSamples > 0) {
+    if (mpuSamples > 0)
+    {
       xMean = (float)(accXSum / mpuSamples);
       yMean = (float)(accYSum / mpuSamples);
       zMean = (float)(accZSum / mpuSamples);
