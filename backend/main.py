@@ -5,14 +5,51 @@ from collections import deque
 from datetime import datetime, timezone
 from threading import Lock
 
+import os
 import joblib
 import pandas as pd
+
+from dotenv import load_dotenv
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+
+# --------------------------------------------------
+# PATHS AND ENVIRONMENT CONFIGURATION
+# --------------------------------------------------
+
+MAIN_DIR = Path(__file__).resolve().parent
+
+# Search for .env in the current folder and parent folders.
+ENV_PATH = None
+
+for folder in [MAIN_DIR, *MAIN_DIR.parents]:
+    candidate = folder / ".env"
+
+    if candidate.is_file():
+        ENV_PATH = candidate
+        load_dotenv(dotenv_path=ENV_PATH)
+        break
+
+if ENV_PATH:
+    print(f"Environment file loaded from: {ENV_PATH}")
+else:
+    print("WARNING: .env file was not found.")
+
+# Project base directory
+BASE_DIR = Path(__file__).resolve().parents[1]
+
+
+# --------------------------------------------------
+# IMPORT TWILIO SERVICE AFTER LOADING ENV
+# --------------------------------------------------
+
 from services.twilio_service import send_sos_sms
+import inspect
+
+print("MINDSHIELD TWILIO SERVICE:", inspect.getfile(send_sos_sms))
 
 
 # --------------------------------------------------
@@ -24,10 +61,8 @@ logger = logging.getLogger("mindshield")
 
 
 # --------------------------------------------------
-# PATHS AND MODEL
+# MODEL PATH
 # --------------------------------------------------
-
-BASE_DIR = Path(__file__).resolve().parents[1]
 
 MODEL_PATH = (
     BASE_DIR
@@ -121,7 +156,7 @@ class SOSRequest(BaseModel):
     )
 
     reason: str = Field(
-        default="Auto-monitoring",
+        default="Manual SOS triggered",
         min_length=1,
         max_length=500,
     )
@@ -146,7 +181,7 @@ class SOSRequest(BaseModel):
     eda: float | None = Field(default=None, ge=0)
 
     notes: str = Field(
-        default="Auto-triggered by MindShield AI",
+        default="Manual SOS triggered from MindShield dashboard",
         max_length=1000,
     )
 
@@ -161,7 +196,9 @@ class SOSRequest(BaseModel):
     )
 
 
+# --------------------------------------------------
 # ESP32 SENSOR DATA MODEL
+# --------------------------------------------------
 
 class SensorReading(BaseModel):
     t: float
@@ -252,6 +289,7 @@ def home():
         "message": "Welcome to MindShield Backend",
         "version": "2.4.0",
         "status": "running",
+        "env_loaded": ENV_PATH is not None,
         "endpoints": [
             "/health",
             "/models",
@@ -275,6 +313,10 @@ def health():
         "wesad_model_loaded": model is not None,
         "sos_endpoint": "available",
         "esp32_sensor_endpoint": "available",
+        "twilio_credentials_loaded": bool(
+            os.getenv("TWILIO_ACCOUNT_SID")
+            and os.getenv("TWILIO_AUTH_TOKEN")
+        ),
     }
 
 
@@ -341,7 +383,6 @@ def predict_wesad(data: PredictionInput):
 
         if hasattr(model, "predict_proba"):
             probabilities = model.predict_proba(input_df)[0]
-
             classes = list(model.classes_)
 
             if 1 in classes:
@@ -441,14 +482,14 @@ def get_latest_reading():
 
 
 # --------------------------------------------------
-# SOS SMS ENDPOINT
+# SOS SMS ENDPOINT - MANUAL TRIGGER
 # --------------------------------------------------
 
 @app.post("/sos")
 def trigger_sos(data: SOSRequest):
 
     logger.info(
-        "SOS request received for patient: %s",
+        "Manual SOS request received for patient: %s",
         data.patient_name,
     )
 
@@ -473,7 +514,7 @@ def trigger_sos(data: SOSRequest):
         )
 
         logger.info(
-            "SOS SMS request completed."
+            "Manual SOS SMS request completed."
         )
 
         return {
