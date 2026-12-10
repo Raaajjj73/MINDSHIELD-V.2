@@ -1,65 +1,51 @@
 
 import os
 import logging
+import requests
 
 from pathlib import Path
 from datetime import datetime
-
 from dotenv import load_dotenv
-from twilio.rest import Client
-from twilio.base.exceptions import TwilioRestException
 
 
 # ==================================================
-# MINDSHIELD V2.0 - TWILIO WHATSAPP SERVICE
+# MINDSHIELD V2.0 - META WHATSAPP CLOUD API SERVICE
 # ==================================================
 
-logger = logging.getLogger("mindshield.twilio")
+logger = logging.getLogger("mindshield.whatsapp")
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 
 # Load project root .env
 load_dotenv(BASE_DIR / ".env", override=True)
+print("ENV FILE:", BASE_DIR / ".env")
+print("META TOKEN FOUND:", bool(os.getenv("META_WHATSAPP_ACCESS_TOKEN")))
 
 
 # ==================================================
 # ENVIRONMENT CONFIGURATION
 # ==================================================
 
-def get_twilio_client():
+def get_meta_config():
 
-    account_sid = os.getenv("TWILIO_ACCOUNT_SID")
-    auth_token = os.getenv("TWILIO_AUTH_TOKEN")
-
-    if not account_sid or not auth_token:
-        raise RuntimeError(
-            "Twilio credentials missing. Check root .env file."
-        )
-
-    return Client(account_sid, auth_token)
-
-
-def get_whatsapp_numbers():
-
-    from_number = os.getenv("TWILIO_PHONE_NUMBER")
+    access_token = os.getenv("META_WHATSAPP_ACCESS_TOKEN")
+    phone_number_id = os.getenv("META_PHONE_NUMBER_ID")
     to_number = os.getenv("SOS_PHONE_NUMBER")
+    api_version = os.getenv("META_GRAPH_API_VERSION", "v27.0")
 
-    if not from_number or not to_number:
-        raise RuntimeError(
-            "WhatsApp sender or emergency recipient missing in .env"
-        )
+    if not access_token:
+        raise RuntimeError("Meta access token missing in root .env")
 
-    if not from_number.startswith("whatsapp:"):
-        raise ValueError(
-            "TWILIO_PHONE_NUMBER must start with whatsapp:"
-        )
+    if not phone_number_id:
+        raise RuntimeError("Meta phone number ID missing in root .env")
 
-    if not to_number.startswith("whatsapp:"):
-        raise ValueError(
-            "SOS_PHONE_NUMBER must start with whatsapp:"
-        )
+    if not to_number:
+        raise RuntimeError("SOS recipient number missing in root .env")
 
-    return from_number, to_number
+    # Remove WhatsApp prefix if copied from old Twilio settings
+    to_number = to_number.replace("whatsapp:", "").strip()
+
+    return access_token, phone_number_id, to_number, api_version
 
 
 # ==================================================
@@ -80,16 +66,13 @@ def get_ai_severity(probability):
 
         probability = float(probability)
 
-        # Convert 0-1 probability to percentage
         if probability <= 1:
             probability *= 100
 
         if probability >= 75:
             level = "HIGH"
-
         elif probability >= 40:
             level = "MODERATE"
-
         else:
             level = "LOW"
 
@@ -153,23 +136,13 @@ def build_sos_message(
     warning_seconds,
 ):
 
-    location_link = build_location_link(
-        latitude,
-        longitude
-    )
+    location_link = build_location_link(latitude, longitude)
 
-    explanation = build_ai_explanation(
-        ai_explanation
-    )
+    explanation = build_ai_explanation(ai_explanation)
 
     if warning_seconds is not None:
-
-        warning_text = (
-            f"~{warning_seconds}s to estimated peak"
-        )
-
+        warning_text = f"~{warning_seconds}s to estimated peak"
     else:
-
         warning_text = "Manual SOS trigger"
 
     timestamp = build_timestamp()
@@ -202,7 +175,7 @@ Notes: {safe_value(notes)}
 
 
 # ==================================================
-# SEND WHATSAPP SOS
+# SEND WHATSAPP USING META CLOUD API
 # ==================================================
 
 def send_sos_sms(
@@ -224,15 +197,15 @@ def send_sos_sms(
     try:
 
         # ------------------------------------------
-        # INITIALIZE TWILIO
+        # GET META CONFIGURATION
         # ------------------------------------------
 
-        client = get_twilio_client()
-
-        from_number, to_number = get_whatsapp_numbers()
+        access_token, phone_number_id, to_number, api_version = (
+            get_meta_config()
+        )
 
         # ------------------------------------------
-        # BUILD COMPLETE SOS MESSAGE
+        # BUILD SOS MESSAGE
         # ------------------------------------------
 
         message_body = build_sos_message(
@@ -252,47 +225,98 @@ def send_sos_sms(
         )
 
         # ------------------------------------------
-        # SEND WHATSAPP ONLY
-        # NO CONTENT SID
-        # NO CONTENT VARIABLES
-        # NO SMS FALLBACK
+        # META WHATSAPP CLOUD API REQUEST
         # ------------------------------------------
 
-        message = client.messages.create(
-            body=message_body,
-            from_=from_number,
-            to=to_number,
+        url = (
+            f"https://graph.facebook.com/"
+            f"{api_version}/{phone_number_id}/messages"
         )
 
+        headers = {
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "application/json",
+        }
+
+        payload = {
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": to_number,
+            "type": "text",
+            "text": {
+                "preview_url": True,
+                "body": message_body,
+            },
+        }
+
+        response = requests.post(
+            url,
+            headers=headers,
+            json=payload,
+            timeout=30,
+        )
+
+        # ------------------------------------------
+        # HANDLE META API ERRORS
+        # ------------------------------------------
+
+        try:
+            result = response.json()
+        except ValueError:
+            result = {"error": {"message": response.text}}
+
+        if not response.ok:
+
+            error_info = result.get("error", {})
+
+            error_message = error_info.get(
+                "message",
+                "Unknown Meta API error"
+            )
+
+            error_code = error_info.get("code", "Unknown")
+
+            logger.error(
+                "Meta WhatsApp API error: %s | Code: %s",
+                error_message,
+                error_code,
+            )
+
+            raise RuntimeError(
+                f"Meta WhatsApp error {error_code}: {error_message}"
+            )
+
+        # ------------------------------------------
+        # SUCCESS RESPONSE
+        # ------------------------------------------
+
+        messages = result.get("messages", [])
+
+        if not messages:
+            raise RuntimeError(
+                "Meta API returned no WhatsApp message ID."
+            )
+
+        message_id = messages[0].get("id")
+
         logger.info(
-            "MindShield WhatsApp SOS submitted. "
-            "SID=%s STATUS=%s",
-            message.sid,
-            message.status,
+            "MindShield WhatsApp SOS accepted by Meta. "
+            "Message ID=%s",
+            message_id,
         )
 
         return {
             "success": True,
-            "message_sid": message.sid,
-            "status": message.status,
+            "message_sid": message_id,
+            "status": "accepted",
             "to": to_number,
             "channel": "WhatsApp",
         }
 
-    except TwilioRestException as error:
-
-        logger.exception(
-            "Twilio WhatsApp API error"
-        )
-
-        raise RuntimeError(
-            f"Twilio error {error.code}: {error.msg}"
-        ) from error
-
     except Exception:
 
         logger.exception(
-            "MindShield WhatsApp SOS failed"
+            "MindShield Meta WhatsApp SOS failed"
         )
 
         raise
